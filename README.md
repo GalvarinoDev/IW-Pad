@@ -121,6 +121,8 @@ Settings, build steps and technical details are in [DETAILS.md](DETAILS.md).
 
 ## Credits
 
+Special thanks to [JoJo2498](https://github.com/JoJo2498) for making the button prompts.
+
 - [IW4x](https://github.com/iw4x/iw4x-client): aim assist logic ported from `Controller/Engine/View.cpp`.
 - [iw3sp_mod](https://gitea.com/JerryALT/iw3sp_mod): controller and aim assist logic ported from `Gamepad.cpp`.
 - [AlterWare](https://alterware.dev): iw4x-sp (MW2) and iw5-mod (MW3). The iw4x-sp symbols helped find the game addresses.
