@@ -34,6 +34,8 @@ Set these in **Options > Controls > Look**, in the game console (`~`) or in `con
 | `gpad_ps_glyphs` | `0` | `1` shows PlayStation 3 icons. `0` shows Xbox 360 icons. |
 | `gpad_console_hud` | `1` | Console style HUD. MW2 and MW3 only. |
 | `gpad_hud_safe_area` | `0.9` | Part of the screen the console style HUD uses. `1` is the screen edges. |
+| `gpad_rumble` | `1` | Controller rumble on or off. 64-bit MW2 only. |
+| `gpad_rumble_strength` | `1` | Rumble strength, `0` to `1`. `1` is the console strength. 64-bit MW2 only. |
 | `gpad_aim_range` | `3200` | Aim assist range. MW3 and the classic games only. |
 | `gpad_autoaim_range` | `1200` | Auto aim range. MW3 and the classic games only. |
 | `gpad_quick_grenade` | `1` | One press grenade throw. Call of Duty 1 and Call of Duty 1: United Offensive only. |
@@ -48,9 +50,21 @@ Controller Sensitivity uses the console steps:
 
 Pad buttons use the console names, for example `bind BUTTON_A "+gostand"` or `bind DPAD_UP "+actionslot 1"`.
 
+## Rumble
+
+64-bit MW2 only. The PC game still calls the console's rumble functions from its scripts and still has the rumble files,
+but the functions are empty. IW-Pad fills them in. The rumble files come from the game.
+
+- Scripts: damage, explosions, vehicles and set pieces.
+- Weapons: firing, reloads and other weapon animations, melee hits and turret barrel spin. Each weapon names its own rumbles.
+- Riot shield: bullets, missiles and explosions that hit it.
+
+Controllers that are read as a plain joystick (PlayStation controllers without Steam Input) don't rumble.
+
 ## Log
 
 A correct start writes these lines to `iw-pad.log`: `game: <name>`, `hooks installed`, `dvars registered`.
+With rumble there is also `rumble hooked`, and `rumble <name> loaded` the first time each one plays.
 
 If the log stops at `hooks installed` and the controller does nothing, Steam restarted the game without IW-Pad.
 The launcher prevents this with an empty `noship_create_steam_appid.txt` next to the game exe.
