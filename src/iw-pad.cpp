@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstddef>
 #include <cstdarg>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 
@@ -315,6 +316,7 @@ struct Game {
   uintptr_t safeArea[2] = {};                      // safeArea_adjusted_horizontal / _vertical dvar_t* slots (0: no console HUD)
   bool iw5 = false;                                // IW5 Material layout, icons by name ("^\x01" w h len name)
   uintptr_t slotAlpha = 0;                         // action slot draw: `mov [rsp+0x7c], 1.0` (active slot alpha), nopped by console_hud
+  const struct RumbleAddrs* rumble = nullptr;      // script rumble calls and weapon fire (null: no rumble)
   // Quake 3 family (CoD2): usercall CL_KeyEvent / Cbuf_AddText, CL_MouseMove without frametime, AUX keys as the pad
   // keys, and no engine aim assist: q3_aim() builds the aim globals and screen targets from the game's own data.
   const struct Q3* q3 = nullptr;
@@ -324,6 +326,29 @@ struct Game {
   uintptr_t cvarGet = 0, cvarSet = 0;              // Q3 string cvars (CoD1/UO): Cvar_Get(name, str, flags), Cvar_Set(name, str, force);
                                                    // value float at dvarValue (+0x1c), integer at +0x20
   int keyNameCount = 96;                           // key name table entries incl. the NULL end (localized table follows)
+};
+
+// The PC game still calls the console's rumble script functions and ships their data, but the functions are an empty
+// stub (`ret`). Script function tables: {name, function, developer} x n. Slots below are the function pointers.
+struct RumbleAddrs {
+  uintptr_t stub, playOnEntity, loopOnEntity, stop, playOnPosition, loopOnPosition, stopAll;
+  uintptr_t getNumParam, getString, getVector;     // Scr_GetNumParam(), Scr_GetString(i), Scr_GetVector(i, float*)
+  uintptr_t levelTime, entities, entityInUse;      // level.time, g_entities, one in-use byte per entity
+  int entitySize, entityOrigin;
+  uintptr_t isAssetDefault, rawFileLen, rawFileRead;  // DB_IsXAssetDefault(type, name), DB_GetRawFileLen(file),
+                                                   // DB_GetRawBuffer(file, buf, size)
+  uintptr_t fireCalls[7], fireWeapon;              // CG_EntityEvent -> CG_FireWeapon
+  uintptr_t numWeapons, viewmodelWeapon, cgPs;     // BG_GetNumWeapons(), BG_GetViewmodelWeaponIndex(ps, weapon), cg's ps
+  int psEFlags, psViewLockedEnt, centType, centWeapon, centNumber, etTurret, wdFireRumble;
+  uintptr_t noteCompare, stricmp;                  // viewmodel notetracks: `stricmp(note, "end")`, WeaponDef* in rdi
+  uintptr_t findLowercaseString, convertToString;  // SL_FindLowercaseString(s), SL_ConvertToString(id)
+  int wdNoteKeys, wdNoteRumbles;                   // WeaponDef notetrackRumbleMapKeys / Values: uint16_t[16] string ids
+  uintptr_t meleeEvent, tempEntity;                // Weapon_Melee: G_TempEntity(origin, event), attacker in rdi, WeaponDef* in r13
+  int evMeleeHit, wdMeleeRumble;
+  uintptr_t spinSoundCall, spinSound, spinRate;    // turret barrel spin: sound update (client, cent), rate 0..1 (def, turret, time)
+  uintptr_t cgTime;
+  int centTurret, wdSpinEnabled, wdSpinRumble;
+  uintptr_t shieldShakes[3], shake;                // camera shake of a bullet, missile or explosion on the player's riot shield
 };
 
 // Quake 3 family aim data (all x86, all static addresses)
@@ -461,6 +486,27 @@ constexpr Q3Menus kCod1Menus15{ "uix86.dll", 0x40000000, 0x401bd354, 0xf0, 0x402
   .hintRefillEnd = 0x30039578, .gameWeaponDefs = 0x20125650, .wdSlot = 0x78, .psWeaponState = 0xa4,
 };
 
+#ifdef _WIN64
+constexpr RumbleAddrs kMw2Rumble{
+  .stub = 0x14000a650, .playOnEntity = 0x140342e28, .loopOnEntity = 0x140342e40, .stop = 0x140342e58,
+  .playOnPosition = 0x1403c2140, .loopOnPosition = 0x1403c2158, .stopAll = 0x1403c2170,
+  .getNumParam = 0x140223180, .getString = 0x140223440, .getVector = 0x140223540,
+  .levelTime = 0x140d96ec8, .entities = 0x140d9e070, .entityInUse = 0x140d9b820, .entitySize = 0x2a0, .entityOrigin = 0xe8,
+  .isAssetDefault = 0x1400efff0, .rawFileLen = 0x1400efdc0, .rawFileRead = 0x1400efc70,
+  .fireCalls = {0x1400a036b, 0x1400a0392, 0x1400a03bf, 0x1400a03e6, 0x1400a042e, 0x1400a0514, 0x1400a053a},
+  .fireWeapon = 0x1400c3640,
+  .numWeapons = 0x1400857a0, .viewmodelWeapon = 0x1400857c0, .cgPs = 0x140422440,
+  .psEFlags = 0xac, .psViewLockedEnt = 0x16c, .centType = 0xe0, .centWeapon = 0x15c, .centNumber = 0x15e, .etTurret = 8,
+  .wdFireRumble = 0x778,
+  .noteCompare = 0x1400c5ef3, .stricmp = 0x140272610, .findLowercaseString = 0x14021a3d0, .convertToString = 0x14021a370,
+  .wdNoteKeys = 0x40, .wdNoteRumbles = 0x48,
+  .meleeEvent = 0x1401a35e4, .tempEntity = 0x1401a0a20, .evMeleeHit = 0x2b, .wdMeleeRumble = 0x780,
+  .spinSoundCall = 0x14009f241, .spinSound = 0x140242b90, .spinRate = 0x14007f340, .cgTime = 0x140422434,
+  .centTurret = 0x138, .wdSpinEnabled = 0x885, .wdSpinRumble = 0x7b8,
+  .shieldShakes = {0x1400c1e34, 0x1400c35d0, 0x1400c3631}, .shake = 0x14008d2d0,
+};
+#endif
+
 constexpr Game kGames[] = {
 #ifdef _WIN64
   { "MW2 SP x64 (iw4sp.exe)", 0x6AAAA257, 0x4942000,
@@ -475,7 +521,7 @@ constexpr Game kGames[] = {
     0x1403cf180, 0x1403d0000,
     0, 0xE58, 0xE70,
     kMw2AimDvarSlots, false, 0, 0x10, 0x140d9c050, 0x1400f0ae0, 0x141a3ab00, 0x1400ef5d0, &kIw4Menus64, 0x1400d053c, 0x1400cff70, false, true, 0x140043a57, {0, 0x140009b30}, 0x140241f80,
-    0, 0, {0x1405e0b70, 0x1405e0b78}, false, 0x14008b709 },
+    0, 0, {0x1405e0b70, 0x1405e0b78}, false, 0x14008b709, &kMw2Rumble },
   { "MW3 SP x64 (iw5sp.exe)", 0x6A743A58, 0x44BE000,
     0x14007e3c3, 0x14007d9f0, {0x14023d0e7, 0x14023d453}, 0x14023ccb0,
     0x14007eaf0, 0x14022f680, 0x1402f2210, 0x14007f1e0, 0x1402c43f0, 0x1402c4650,
@@ -683,6 +729,7 @@ uint8_t* reg_float(const char* name, float v, float min, float max, unsigned fla
 }
 
 uint8_t *gpad_console_hud, *gpad_hud_safe_area, *gpad_ps_glyphs, *gpad_in_use, *gpad_reset, *gpad_enabled, *gpad_sensitivity, *gpad_invert, *gpad_deadzone, *gpad_aim_assist, *gpad_aim_strength, *gpad_aim_range, *gpad_autoaim_range;
+[[maybe_unused]] uint8_t *gpad_rumble, *gpad_rumble_strength;  // MW2 x64 only
 [[maybe_unused]] uint8_t* gpad_quick_grenade;  // CoD1 / UO only (x86)
 
 void register_dvars() {
@@ -703,6 +750,10 @@ void register_dvars() {
   gpad_deadzone = rf("gpad_deadzone", 0.2f, 0.0f, 0.9f, ARCHIVE, "Controller stick deadzone");
   gpad_aim_strength = rf("gpad_aim_strength", 0.75f, 0.0f, 1.0f, ARCHIVE,
       "Aim assist strength: scales auto aim snap, lock on and slowdown (1 = console)");
+  if (g->rumble) {
+    gpad_rumble = rb("gpad_rumble", true, ARCHIVE, "Enable controller rumble");
+    gpad_rumble_strength = rf("gpad_rumble_strength", 1.0f, 0.0f, 1.0f, ARCHIVE, "Controller rumble strength (1 = console)");
+  }
   if (g->aimDvarSlots) return;
 
   // MW3: the engine no longer registers these. Defaults are MW2's console values.
@@ -730,6 +781,10 @@ void register_dvars() {
 // --- XInput
 using XInputGetState_t = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 XInputGetState_t xinput_get_state;
+using XInputSetState_t = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
+[[maybe_unused]] XInputSetState_t xinput_set_state;
+DWORD xinput_slot;     // the pad's slot
+[[maybe_unused]] bool xinput_connected;  // false for a WinMM joystick, which can't rumble
 struct Pad { bool connected; WORD buttons; float lx, ly, rx, ry, lt, rt; } pad;
 
 void stick(SHORT sx, SHORT sy, float dz, float& ox, float& oy) {
@@ -779,7 +834,8 @@ bool winmm_state(XINPUT_STATE& st, bool scan) {
 void poll_pad() {
   // Use the first slot with a pad: under Proton, Steam Input's virtual pad isn't always slot 0. Empty slots
   // are slow to query on Windows, so while nothing is connected rescan only once a second.
-  static DWORD slot = 0, nextScan = 0;
+  static DWORD nextScan = 0;
+  DWORD& slot = xinput_slot;
   XINPUT_STATE st{};
   pad.connected = xinput_get_state && xinput_get_state(slot, &st) == ERROR_SUCCESS;
   bool scan = !pad.connected && GetTickCount() >= nextScan;
@@ -788,6 +844,7 @@ void poll_pad() {
     for (DWORD i = 0; xinput_get_state && i < XUSER_MAX_COUNT && !pad.connected; i++)
       if (i != slot && xinput_get_state(i, &st) == ERROR_SUCCESS) { slot = i; pad.connected = true; logmsg("pad in slot %lu", i); }
   }
+  xinput_connected = pad.connected;
   if (!pad.connected) pad.connected = winmm_state(st, scan);
   if (scan && !pad.connected) {
     static bool told;
@@ -2910,6 +2967,211 @@ void patch_menus() {
 // stock text for keyboard/mouse. Looked up every frame because the entries are reloaded with their zones (a reloaded
 // entry holds the stock text again). Names missing from a game are skipped.
 // The pad text is the button's key name (buttonText: an icon from the current set, or the coloured name).
+#ifdef _WIN64
+// --- rumble. Scripts call these from the server thread, so they only queue. The main thread loads the files, mixes
+// and drives the motors (update_rumble).
+#include "rumble.inc"
+
+struct RumbleEvent { enum Kind { PLAY, LOOP, STOP, STOP_ALL } kind; char name[64]; int ent; float pos[3]; float scale = 1; };
+SRWLOCK rumbleLock = SRWLOCK_INIT;
+RumbleEvent rumbleQueue[64];
+int rumbleQueued;
+
+void queue_rumble(const RumbleEvent& e) {
+  AcquireSRWLockExclusive(&rumbleLock);
+  if (rumbleQueued < int(std::size(rumbleQueue))) rumbleQueue[rumbleQueued++] = e;
+  ReleaseSRWLockExclusive(&rumbleLock);
+}
+
+// Scr_GetString / Scr_GetVector leave through a script error (longjmp) on a wrong type: never call them with the lock held
+bool rumble_param(RumbleEvent& e, int params) {
+  if (at<int (*)()>(g->rumble->getNumParam)() < params) return false;
+  auto name = at<const char* (*)(int)>(g->rumble->getString)(0);
+  if (!name || !*name || strlen(name) >= sizeof e.name) return false;
+  strcpy(e.name, name);
+  return true;
+}
+// entref: entity number, class in the high word (0: a game entity)
+template <RumbleEvent::Kind kind> void scr_rumble_entity(unsigned entref) {
+  RumbleEvent e{kind, {}, int(entref & 0xFFFF), {}};
+  if (!(entref >> 16) && rumble_param(e, 1)) queue_rumble(e);
+}
+template <RumbleEvent::Kind kind> void scr_rumble_position() {
+  RumbleEvent e{kind, {}, -1, {}};
+  if (!rumble_param(e, 2)) return;
+  at<void (*)(int, float*)>(g->rumble->getVector)(1, e.pos);
+  queue_rumble(e);
+}
+void scr_stop_all_rumbles() { queue_rumble({RumbleEvent::STOP_ALL, {}, 0, {}}); }
+
+// a rumble the player feels, from the game's own code
+void player_rumble(const char* name, float scale = 1) {
+  if (!name || !*name || strlen(name) >= sizeof RumbleEvent::name) return;
+  RumbleEvent e{RumbleEvent::PLAY, {}, RumbleMixer::PLAYER, {}, scale};
+  strcpy(e.name, name);
+  queue_rumble(e);
+}
+// the player's view is locked to this turret entity
+bool on_turret(uint8_t* cent) {
+  auto ps = at<uint8_t*>(g->rumble->cgPs);
+  return (field<int>(ps, g->rumble->psEFlags) & 0xC00) &&
+         field<int>(ps, g->rumble->psViewLockedEnt) == field<uint16_t>(cent, g->rumble->centNumber);
+}
+
+using CG_FireWeapon_t = void (*)(int client, uint8_t* cent, int event, int param, uint16_t tag, unsigned weapon, bool playerView);
+void hk_CG_FireWeapon(int client, uint8_t* cent, int event, int param, uint16_t tag, unsigned weapon, bool playerView) {
+  auto& r = *g->rumble;
+  at<CG_FireWeapon_t>(r.fireWeapon)(client, cent, event, param, tag, weapon, playerView);
+  // pick the weapon the way CG_FireWeapon does for its sound
+  if (!weapon) weapon = field<uint16_t>(cent, r.centWeapon);
+  if (!weapon || weapon >= at<unsigned (*)()>(r.numWeapons)()) return;
+  if (field<uint8_t>(cent, r.centType) == r.etTurret) playerView = on_turret(cent);
+  else if (playerView) weapon = at<unsigned (*)(uint8_t*, unsigned)>(r.viewmodelWeapon)(at<uint8_t*>(r.cgPs), weapon);
+  if (auto def = playerView ? weapon_def(int(weapon)) : nullptr) player_rumble(field<const char*>(def, r.wdFireRumble));
+}
+
+// Reloads and other weapon animations: the weapon maps notes in the animation to rumbles, next to its note to sound map
+extern "C" int iwpad_note(const char* note, const char* end, uint8_t* weaponDef) {
+  auto& r = *g->rumble;
+  int differs = at<int (*)(const char*, const char*)>(r.stricmp)(note, end);
+  auto keys = field<uint16_t*>(weaponDef, r.wdNoteKeys), rumbles = field<uint16_t*>(weaponDef, r.wdNoteRumbles);
+  if (!differs || !keys || !rumbles || !keys[0]) return differs;
+  if (unsigned id = at<unsigned (*)(const char*)>(r.findLowercaseString)(note))
+    for (int i = 0; i < 16 && keys[i]; i++)
+      if (keys[i] == id && rumbles[i]) player_rumble(at<const char* (*)(unsigned)>(r.convertToString)(rumbles[i]));
+  return differs;
+}
+__attribute__((naked)) void stub_note() { asm("movq %rdi, %r8\n\tjmp iwpad_note"); }
+
+// The player's melee hits someone. Server thread.
+extern "C" void* iwpad_melee(const float* origin, int event, uint8_t* attacker, uint8_t* weaponDef) {
+  auto& r = *g->rumble;
+  if (event == r.evMeleeHit && attacker == at<uint8_t*>(r.entities) + RumbleMixer::PLAYER * r.entitySize)
+    player_rumble(field<const char*>(weaponDef, r.wdMeleeRumble));
+  return at<void* (*)(const float*, int)>(r.tempEntity)(origin, event);
+}
+__attribute__((naked)) void stub_melee() { asm("movq %rdi, %r8\n\tmovq %r13, %r9\n\tjmp iwpad_melee"); }
+
+// Every frame per turret. While the barrel spins the rumble starts over each time, as strong as the spin is fast.
+void hk_spin_sound(int client, uint8_t* cent) {
+  auto& r = *g->rumble;
+  at<void (*)(int, uint8_t*)>(r.spinSound)(client, cent);
+  auto def = on_turret(cent) ? weapon_def(field<uint16_t>(cent, r.centWeapon)) : nullptr;
+  if (!def || !field<bool>(def, r.wdSpinEnabled)) return;
+  float rate = at<float (*)(uint8_t*, uint8_t*, int)>(r.spinRate)(def, cent + r.centTurret, *at<int*>(r.cgTime));
+  if (rate > 0) player_rumble(field<const char*>(def, r.wdSpinRumble), std::fmin(rate, 1.0f));
+}
+
+void hk_shield_shake(int client, float scale, int msec, const float* source, float radius) {
+  at<void (*)(int, float, int, const float*, float)>(g->rumble->shake)(client, scale, msec, source, radius);
+  player_rumble("riotshield_impact");
+}
+
+bool read_raw_file(const char* path, char* buf, int size) {
+  constexpr int ASSET_TYPE_RAWFILE = 0x24;
+  auto& r = *g->rumble;
+  auto file = at<void* (*)(int, const char*)>(g->findAsset)(ASSET_TYPE_RAWFILE, path);
+  if (!file || at<int (*)(int, const char*)>(r.isAssetDefault)(ASSET_TYPE_RAWFILE, path)) return false;
+  if (at<int (*)(void*)>(r.rawFileLen)(file) > size) return false;  // rawFileRead drops the game with an error if it doesn't fit
+  at<void (*)(void*, char*, int)>(r.rawFileRead)(file, buf, size);
+  return true;
+}
+
+// Each level's zone only has the rumbles it uses. Loaded ones are kept, missing ones are tried again in the next level.
+RumbleDef rumbleDefs[64];
+int rumbleDefCount, rumbleDefsMissing;
+const RumbleDef* find_rumble(const char* name) {
+  static char missing[16][64];
+  for (int i = 0; i < rumbleDefCount; i++) if (!strcmp(rumbleDefs[i].name, name)) return &rumbleDefs[i];
+  for (int i = 0; i < rumbleDefsMissing; i++) if (!strcmp(missing[i], name)) return nullptr;
+  if (rumbleDefCount < int(std::size(rumbleDefs)) && load_rumble(name, read_raw_file, rumbleDefs[rumbleDefCount])) {
+    logmsg("rumble %s loaded", name);
+    return &rumbleDefs[rumbleDefCount++];
+  }
+  logmsg("rumble %s not found", name);
+  if (rumbleDefsMissing < int(std::size(missing))) snprintf(missing[rumbleDefsMissing++], sizeof missing[0], "%s", name);
+  return nullptr;
+}
+
+void set_motors(float low, float high) {
+  static WORD sent[2];
+  static DWORD sentSlot;
+  if (!xinput_set_state || !xinput_connected) { sent[0] = sent[1] = 0; return; }
+  if (sentSlot != xinput_slot) { sentSlot = xinput_slot; sent[0] = sent[1] = 0; }
+  WORD want[2] = {WORD(std::lround(low * 255) * 257), WORD(std::lround(high * 255) * 257)};
+  if (want[0] == sent[0] && want[1] == sent[1]) return;
+  XINPUT_VIBRATION v{want[0], want[1]};
+  if (xinput_set_state(xinput_slot, &v) == ERROR_SUCCESS) { sent[0] = want[0]; sent[1] = want[1]; }
+}
+
+void update_rumble() {
+  if (!g->rumble) return;
+  auto& r = *g->rumble;
+  static RumbleMixer mixer;
+  static int lastTime;
+  static DWORD lastTick;
+  int time = *at<volatile int*>(r.levelTime);
+  DWORD tick = GetTickCount();
+  if (time < lastTime) { mixer.clear(); rumbleDefsMissing = 0; }  // new level or a loaded checkpoint
+  if (time != lastTime) { lastTime = time; lastTick = tick; }
+  // level.time moves in 50 ms steps (slower in slow motion): fill in between, and stand still while the game does
+  DWORD since = tick - lastTick;
+  float now = float(time) + float(since < 50 ? since : 50);
+
+  RumbleEvent events[std::size(rumbleQueue)];
+  AcquireSRWLockExclusive(&rumbleLock);
+  int n = rumbleQueued;
+  memcpy(events, rumbleQueue, n * sizeof events[0]);
+  rumbleQueued = 0;
+  ReleaseSRWLockExclusive(&rumbleLock);
+  for (int i = 0; i < n; i++) {
+    auto& e = events[i];
+    if (e.kind == RumbleEvent::STOP_ALL) mixer.clear();
+    else if (e.kind == RumbleEvent::STOP) mixer.stop(e.name, e.ent);
+    else if (auto def = find_rumble(e.name)) mixer.play(def, e.kind == RumbleEvent::LOOP, e.ent, e.pos, now, e.scale);
+  }
+
+  float low, high;
+  mixer.mix(now, [&](int ent) -> const float* {
+    if (ent < 0 || ent >= 2048 || !at<uint8_t*>(r.entityInUse)[ent]) return nullptr;
+    return reinterpret_cast<float*>(at<uint8_t*>(r.entities) + ent * r.entitySize + r.entityOrigin);
+  }, low, high);
+  bool paused = since > 1000 || (*at<int*>(g->keyCatchers) & (g->keyCatchUi | KEYCATCH_CONSOLE));
+  bool on = !paused && pad_in_use && ownb(gpad_enabled, true) && ownb(gpad_rumble, true);
+  float k = on ? ownf(gpad_rumble_strength, 1.0f) : 0.0f;
+  set_motors(low * k, high * k);
+}
+
+bool patch_call(uintptr_t site, uintptr_t expected, void* hook);
+void hook_rumble() {
+  if (!g->rumble) return;
+  auto& r = *g->rumble;
+  const struct { uintptr_t slot; void* fn; } funcs[] = {
+    {r.playOnEntity, reinterpret_cast<void*>(scr_rumble_entity<RumbleEvent::PLAY>)},
+    {r.loopOnEntity, reinterpret_cast<void*>(scr_rumble_entity<RumbleEvent::LOOP>)},
+    {r.stop, reinterpret_cast<void*>(scr_rumble_entity<RumbleEvent::STOP>)},
+    {r.playOnPosition, reinterpret_cast<void*>(scr_rumble_position<RumbleEvent::PLAY>)},
+    {r.loopOnPosition, reinterpret_cast<void*>(scr_rumble_position<RumbleEvent::LOOP>)},
+    {r.stopAll, reinterpret_cast<void*>(scr_stop_all_rumbles)},
+  };
+  bool ok = true;
+  for (auto& f : funcs) {
+    auto p = at<void**>(f.slot);
+    if (*p != at<void*>(r.stub)) { ok = false; continue; }
+    DWORD old;
+    VirtualProtect(p, sizeof *p, PAGE_READWRITE, &old);
+    *p = f.fn;
+    VirtualProtect(p, sizeof *p, old, &old);
+  }
+  for (auto site : r.fireCalls) ok &= patch_call(site, r.fireWeapon, reinterpret_cast<void*>(hk_CG_FireWeapon));
+  for (auto site : r.shieldShakes) ok &= patch_call(site, r.shake, reinterpret_cast<void*>(hk_shield_shake));
+  ok &= patch_call(r.noteCompare, r.stricmp, reinterpret_cast<void*>(stub_note));
+  ok &= patch_call(r.meleeEvent, r.tempEntity, reinterpret_cast<void*>(stub_melee));
+  ok &= patch_call(r.spinSoundCall, r.spinSound, reinterpret_cast<void*>(hk_spin_sound));
+  logmsg(ok ? "rumble hooked" : "some rumble hooks failed");
+}
+#endif
+
 struct PadString { const char* name; const char* key; int button; const char* stock; char text[96]; };
 PadString padStrings[] = {
   {"PLATFORM_BACK_CAPS", "ESC", B},      // MW2 options footer "BACK - ESC"
@@ -2958,7 +3220,9 @@ void hk_Com_EventLoop() {
       logmsg("g_useholdtime %d", want);
     }
   update_buttons();
-#ifndef _WIN64
+#ifdef _WIN64
+  update_rumble();
+#else
   if (g->q3) q3_hide_cursor(), q3_hint_keys();
   if (g->q3 && g->q3->videoFillJle) q3_video_fill();
 #endif
@@ -2968,6 +3232,7 @@ void hk_Com_EventLoop() {
     set_bool(gpad_reset, false);
     cbuf("set gpad_enabled 1; set gpad_invert 0; set gpad_aim_assist 1; "
         "set gpad_aim_strength 0.75; set gpad_sensitivity 1; set gpad_deadzone 0.2; set gpad_ps_glyphs 0; set gpad_console_hud 1\n");
+    if (g->rumble) cbuf("set gpad_rumble 1; set gpad_rumble_strength 1\n");
     logmsg("controller settings reset");
   }
   patch_menus();
@@ -3068,6 +3333,7 @@ DWORD WINAPI init(void*) {
   for (auto name : { L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll" })
     if (auto m = LoadLibraryW(name)) {
       xinput_get_state = reinterpret_cast<XInputGetState_t>(GetProcAddress(m, "XInputGetState"));
+      xinput_set_state = reinterpret_cast<XInputSetState_t>(GetProcAddress(m, "XInputSetState"));
       if (xinput_get_state) { logmsg("using %ls", name); break; }
     }
 
@@ -3091,6 +3357,9 @@ DWORD WINAPI init(void*) {
   ok &= patch_call(g->callRemoteMove, g->remoteMove, remote);
   for (auto site : g->callEventLoop) ok &= patch_call(site, g->eventLoop, reinterpret_cast<void*>(hk_Com_EventLoop));
   for (auto site : g->hintCalls) ok &= patch_call(site, g->hintFunc, hint);
+#ifdef _WIN64
+  hook_rumble();
+#endif
   patch_key_names();
   logmsg(ok ? "hooks installed" : "some hooks failed");
   return 0;
