@@ -316,7 +316,8 @@ struct Game {
   uintptr_t safeArea[2] = {};                      // safeArea_adjusted_horizontal / _vertical dvar_t* slots (0: no console HUD)
   bool iw5 = false;                                // IW5 Material layout, icons by name ("^\x01" w h len name)
   uintptr_t slotAlpha = 0;                         // action slot draw: `mov [rsp+0x7c], 1.0` (active slot alpha), nopped by console_hud
-  const struct RumbleAddrs* rumble = nullptr;      // script rumble calls and weapon fire (null: no rumble)
+  const struct RumbleAddrs* rumble = nullptr;      // script rumble calls and weapon fire (null: basic_rumble only)
+  int psHealth = 0;                                // playerState health offset (ps = snapFlags - 0xc)
   // Quake 3 family (CoD2): usercall CL_KeyEvent / Cbuf_AddText, CL_MouseMove without frametime, AUX keys as the pad
   // keys, and no engine aim assist: q3_aim() builds the aim globals and screen targets from the game's own data.
   const struct Q3* q3 = nullptr;
@@ -337,6 +338,7 @@ struct RumbleAddrs {
   int entitySize, entityOrigin;
   uintptr_t isAssetDefault, rawFileLen, rawFileRead;  // DB_IsXAssetDefault(type, name), DB_GetRawFileLen(file),
                                                    // DB_GetRawBuffer(file, buf, size)
+  // The rest is x64 only. On x86 these are 0 and basic_rumble handles the weapon
   uintptr_t fireCalls[7], fireWeapon;              // CG_EntityEvent -> CG_FireWeapon
   uintptr_t numWeapons, viewmodelWeapon, cgPs;     // BG_GetNumWeapons(), BG_GetViewmodelWeaponIndex(ps, weapon), cg's ps
   int psEFlags, psViewLockedEnt, centType, centWeapon, centNumber, etTurret, wdFireRumble;
@@ -380,7 +382,9 @@ struct Q3 {
   uintptr_t videoFillJle = 0;                      // SCR_DrawScreenField: `jle` (0x7e) past the widescreen black fill
   uintptr_t hintRefillEnd = 0;                     // cgame: epilogue of the hint table refill (q3_hint_keys hooks it)
   uintptr_t gameWeaponDefs = 0;                    // game DLL: WeaponDef** pointer (quick grenade)
-  int wdSlot = 0x84, psWeaponState = 0xcc;         // WeaponDef weaponSlot, playerState weaponstate (UO values)
+  int wdSlot = 0x84;                               // WeaponDef weaponSlot (UO value)
+  int psWeaponState = 0xb4;                        // playerState weaponstate (3 = firing)
+  int entAbsMin = 0;                               // gentity absmin, absmax follows (0: no shooting range targets)
 };
 
 constexpr const char* kCod2Binds[] = {
@@ -439,7 +443,7 @@ constexpr Q3Menus kUoMenus{ "uo_uix86.dll", 0x40000000, 0x401be428, 0xf0, 0x401e
   .fovX = 0x30275ec0, .sightUo = true, .sightMask = 0x801003, .hintTable = 0x30073870, .hintCount = 43,
   .refSetColor = 0x482dff4, .adjustFrom640 = 0x47bccf0,
   .videoFillJle = 0x411624,  // SCR_DrawScreenField 0x4115f0
-  .hintRefillEnd = 0x30042538, .gameWeaponDefs = 0x20151f34,
+  .hintRefillEnd = 0x30042538, .gameWeaponDefs = 0x20151f34, .psWeaponState = 0xcc,
 };
 
 // CoD1 SP (ghidra/cod1.gpr): UO is built on the same code, so this is kCodUo with CoD1's addresses (each checked by
@@ -462,7 +466,7 @@ constexpr Q3Menus kCod1Menus{ "uix86.dll", 0x40000000, 0x401bd354, 0xf0, 0x4021a
   .fovX = 0x30125734, .sightUo = true, .sightMask = 0x801003, .hintTable = 0x30060138, .hintCount = 42,
   .refSetColor = 0x1425d6c, .adjustFrom640 = 0x1548630,
   .videoFillJle = 0x41042d,  // SCR_DrawScreenField 0x410400
-  .hintRefillEnd = 0x30039578, .gameWeaponDefs = 0x20125650, .wdSlot = 0x78, .psWeaponState = 0xa4,
+  .hintRefillEnd = 0x30039578, .gameWeaponDefs = 0x20125650, .wdSlot = 0x78, .psWeaponState = 0xa4, .entAbsMin = 0xc8,
 };
 // CoD1 SP 1.5 (Steam, and the patched CD install): gamex86 / cgamex86 / uix86 code is identical to 1.1 (only build
 // strings differ), so only the exe addresses move (ported from 1.1 with ghidra/port.py, checked against the decrypted
@@ -483,7 +487,7 @@ constexpr Q3Menus kCod1Menus15{ "uix86.dll", 0x40000000, 0x401bd354, 0xf0, 0x402
   .fovX = 0x30125734, .sightUo = true, .sightMask = 0x801003, .hintTable = 0x30060138, .hintCount = 42,
   .refSetColor = 0x1426dcc, .adjustFrom640 = 0x1549690,
   .videoFillJle = 0x41043d,  // SCR_DrawScreenField 0x410410
-  .hintRefillEnd = 0x30039578, .gameWeaponDefs = 0x20125650, .wdSlot = 0x78, .psWeaponState = 0xa4,
+  .hintRefillEnd = 0x30039578, .gameWeaponDefs = 0x20125650, .wdSlot = 0x78, .psWeaponState = 0xa4, .entAbsMin = 0xc8,
 };
 
 #ifdef _WIN64
@@ -504,6 +508,15 @@ constexpr RumbleAddrs kMw2Rumble{
   .spinSoundCall = 0x14009f241, .spinSound = 0x140242b90, .spinRate = 0x14007f340, .cgTime = 0x140422434,
   .centTurret = 0x138, .wdSpinEnabled = 0x885, .wdSpinRumble = 0x7b8,
   .shieldShakes = {0x1400c1e34, 0x1400c35d0, 0x1400c3631}, .shake = 0x14008d2d0,
+};
+#else
+// AlterWare build. Functions and g_entities / level from the iw4x-sp symbols, the rest from the exe
+constexpr RumbleAddrs kMw2AwRumble{
+  .stub = 0x46d370, .playOnEntity = 0x6ecec4, .loopOnEntity = 0x6eced0, .stop = 0x6ecedc,
+  .playOnPosition = 0x734af0, .loopOnPosition = 0x734afc, .stopAll = 0x734b08,
+  .getNumParam = 0x4443f0, .getString = 0x4d39c0, .getVector = 0x4c7b00,
+  .levelTime = 0x10a71c4, .entities = 0xeaac38, .entityInUse = 0x10670a0, .entitySize = 0x270, .entityOrigin = 0xe8,
+  .isAssetDefault = 0x41ab70, .rawFileLen = 0x4d2e60, .rawFileRead = 0x4345e0,
 };
 #endif
 
@@ -534,7 +547,7 @@ constexpr Game kGames[] = {
     0x1404d9a00, 0x1404da860,
     8, 0xE44, 0xE5C,
     nullptr, false, 0, 0x10, 0x14114a9d0, 0, 0x142605050, 0x1400a5a20, &kIw5Menus64, 0x14007e37c, 0x14007de20, true,
-    true, 0, {0x1401b80f0, 0x1401b8020}, 0x14028a010, 0x140185b21, 0x1401c4b80, {0x1407172b0, 0x1407172b8}, true, 0x140030ae2 },
+    true, 0, {0x1401b80f0, 0x1401b8020}, 0x14028a010, 0x140185b21, 0x1401c4b80, {0x1407172b0, 0x1407172b8}, true, 0x140030ae2, nullptr, 0x160 },
 #else
   // Steam x86 build (PE 2010-02-10), the one IW4x-SP's zip ships. CL_MouseMove and
   // Key_GetCommandAssignment are usercall here, see the stubs below.
@@ -564,7 +577,7 @@ constexpr Game kGames[] = {
     0x73ea90, 0x73f940,
     0, 0xE58, 0xE70,
     kMw2AwAimDvarSlots, false, 0, 0x10, 0x106707c, 0, 0x1920470, 0x40b200, &kIw4Menus86, 0x57baf2, 0x57b970, false, true,
-    0, {0, 0x508960}, 0x416100, 0, 0, {0x93aaf8, 0x93aa80}, false, 0x4269d8 },
+    0, {0, 0x508960}, 0x416100, 0, 0, {0x93aaf8, 0x93aa80}, false, 0x4269d8, &kMw2AwRumble, 0x14c },
   // Steam x86 build (PE 0x50B8E96C). Same usercall functions as MW2 x86, other registers. The hint
   // lookup is a separate Key_GetCommandAssignment again (MW3 x64 inlines it into CL_GetKeyBinding).
   { "MW3 SP x86 (iw5sp.exe)", 0x50B8E96C, 0x2444000,
@@ -581,7 +594,7 @@ constexpr Game kGames[] = {
     nullptr, true, 0x51b100, 0xC, 0x1357a70, 0, 0x1c00458, 0x4ff000, &kIw5Menus86, 0x57e4df, 0x57e360, true,
     // icons by name like x64: 0x690594 calls 0x52f000 = DB_FindXAssetHeader(MATERIAL, name, 1) (iw5-mod hooks the
     // same call). R_TextWidth 0x4e9350 (4 args, readChar 0x4db3e0) has no icon case, so it's replaced
-    true, 0, {0x4e9350, 0}, 0x4db3e0, 0x690594, 0x52f000, {0xb4dc8c, 0xb4dc10}, true, 0x50090b },
+    true, 0, {0x4e9350, 0}, 0x4db3e0, 0x690594, 0x52f000, {0xb4dc8c, 0xb4dc10}, true, 0x50090b, nullptr, 0x160 },
   // CoD2 SP 1.3 (PE 2006-03-31). The Steam exe is PECompact-packed (image 0x18ca000). Unpacked copies are 0x18cc000.
   // DeckOps' install has a plain 4-section exe with a broken timestamp (0x564544). Same code in all three.
   // Mapped statically 2026-11-19, runs on the Deck and Steam. aaAutoMeleeState / aaLockOnTarget index q3_aim's own buffer.
@@ -729,7 +742,7 @@ uint8_t* reg_float(const char* name, float v, float min, float max, unsigned fla
 }
 
 uint8_t *gpad_console_hud, *gpad_hud_safe_area, *gpad_ps_glyphs, *gpad_in_use, *gpad_reset, *gpad_enabled, *gpad_sensitivity, *gpad_invert, *gpad_deadzone, *gpad_aim_assist, *gpad_aim_strength, *gpad_aim_range, *gpad_autoaim_range;
-[[maybe_unused]] uint8_t *gpad_rumble, *gpad_rumble_strength;  // MW2 x64 only
+uint8_t* gpad_rumble;
 [[maybe_unused]] uint8_t* gpad_quick_grenade;  // CoD1 / UO only (x86)
 
 void register_dvars() {
@@ -750,10 +763,7 @@ void register_dvars() {
   gpad_deadzone = rf("gpad_deadzone", 0.2f, 0.0f, 0.9f, ARCHIVE, "Controller stick deadzone");
   gpad_aim_strength = rf("gpad_aim_strength", 0.75f, 0.0f, 1.0f, ARCHIVE,
       "Aim assist strength: scales auto aim snap, lock on and slowdown (1 = console)");
-  if (g->rumble) {
-    gpad_rumble = rb("gpad_rumble", true, ARCHIVE, "Enable controller rumble");
-    gpad_rumble_strength = rf("gpad_rumble_strength", 1.0f, 0.0f, 1.0f, ARCHIVE, "Controller rumble strength (1 = console)");
-  }
+  gpad_rumble = rb("gpad_rumble", true, ARCHIVE, "Enable controller rumble");
   if (g->aimDvarSlots) return;
 
   // MW3: the engine no longer registers these. Defaults are MW2's console values.
@@ -782,9 +792,9 @@ void register_dvars() {
 using XInputGetState_t = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 XInputGetState_t xinput_get_state;
 using XInputSetState_t = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
-[[maybe_unused]] XInputSetState_t xinput_set_state;
+XInputSetState_t xinput_set_state;
 DWORD xinput_slot;     // the pad's slot
-[[maybe_unused]] bool xinput_connected;  // false for a WinMM joystick, which can't rumble
+bool xinput_connected;  // false for a WinMM joystick, which can't rumble
 struct Pad { bool connected; WORD buttons; float lx, ly, rx, ry, lt, rt; } pad;
 
 void stick(SHORT sx, SHORT sy, float dz, float& ox, float& oy) {
@@ -1248,11 +1258,18 @@ bool binds_checked;
 void ensure_binds() {
   if (binds_checked) return;
   binds_checked = true;
+  // MW3 binds melee to +melee_zoom, which also zooms sniper scopes. IW-Pad 0.1.3 and older bound +melee instead,
+  // so the zoom never worked. Fix that bind in old configs.
+  const char* melee = g->iw5 ? "+melee_zoom" : nullptr;
+  if (auto old = binding_of(pad_key(R3)); melee && old && !strcmp(old, "+melee")) {
+    cbuf("bind BUTTON_RSTICK \"+melee_zoom\"\n");
+    logmsg("R3 bind updated to +melee_zoom");
+  }
   for (int b = 0; b <= START; b++)
     if (binding_of(pad_key(b))) return;
   char cmd[64];
   for (int i = 0; i < int(std::size(kDefaultBinds)); i++) {
-    snprintf(cmd, sizeof cmd, "bind %s \"%s\"\n", kPadKeyName[i], g->q3 ? g->q3->binds[i] : kDefaultBinds[i]);
+    snprintf(cmd, sizeof cmd, "bind %s \"%s\"\n", kPadKeyName[i], g->q3 ? g->q3->binds[i] : i == R3 && melee ? melee : kDefaultBinds[i]);
     cbuf(cmd);
   }
   logmsg("default controller binds applied");
@@ -1681,6 +1698,7 @@ void make_glyphs() {
     uint8_t *def = m + 0xA0, *img = m + 0xB0;
     memcpy(m, white, ml.size);
     memcpy(def, texDef, kTexDefSize);
+    def[6] = 0x62;  // samplerState: linear, clamp U + V (white uses nearest, which makes scaled icons blocky)
     memcpy(img, image, kImgSize);
     field<void*>(img, 0) = tex;
     field<uint16_t>(img, kImgWidth) = uint16_t(tw);
@@ -1754,6 +1772,7 @@ constexpr const char* kConsoleEquivalent[][2] = {
   {"+holdbreath", "+breath_sprint"}, {"+sprint", "+breath_sprint"}, {"+toggleads_throw", "+speed_throw"},
   {"toggleads", "+speed_throw"}, {"+prone", "+stance"}, {"togglecrouch", "+stance"}, {"toggleprone", "+stance"},
   {"lowerstance", "+stance"}, {"gocrouch", "+stance"}, {"goprone", "+stance"}, {"+moveup", "+gostand"},
+  {"+melee", "+melee_zoom"}, {"+melee_breath", "+melee_zoom"}, {"+changezoom", "+melee_zoom"},  // MW3's R3
   {"+throw", "+frag"}, {"toggleads", "+speed"}, {"raisestance", "+gostand"}, {"+breath_binoculars", "+holdbreath"},
   // CoD1 / UO: B is togglecrouch (hold: prone), Y weapnext
   {"+prone", "togglecrouch"}, {"toggleprone", "togglecrouch"}, {"goprone", "togglecrouch"}, {"gocrouch", "togglecrouch"},
@@ -1872,6 +1891,11 @@ Aim q3_aim(float dt) {
   int myTeam = teamOf(ents), n = 0, count = std::min(*reinterpret_cast<int*>(numEnts), MAX_ENTS);
   auto* targets = &aa.f<AimScreenTarget>(0x13c);
   static const float zero[3] = {};
+  // The targets on CoD1's training range are damage triggers (health 32000), not actors. Other levels use the same
+  // triggers for things the player can't see, so this only runs on that map. The size check skips large area triggers.
+  bool range = false;
+  if (q.entAbsMin)
+    if (auto map = at<Cvar_Get_t>(g->cvarGet)("mapname", "", 0)) range = !_stricmp(field<const char*>(map, 4), "training");
   for (int i = 1; i < count && n < MAX_TARGETS; i++) {
     uint8_t* e = ents + i * q.entSize;
     uint8_t* actor = field<uint8_t*>(e, q.entActor);
@@ -1893,10 +1917,21 @@ Aim q3_aim(float dt) {
     }
     float* vel = lastVel[i];
     seen[i] = alive;
-    if (!alive || !team || team == myTeam || team == 3) continue;  // 3: neutral
+    float* box = vec(e, q.entAbsMin);  // absmin, absmax
+    bool panel = range && !actor && field<int>(e, q.entHealth) == 32000 &&
+                 box[3] - box[0] <= 64 && box[4] - box[1] <= 64 && box[5] - box[2] <= 64;
+    if (!panel && (!alive || !team || team == myTeam || team == 3)) continue;  // 3: neutral
 
-    float* eye = vec(actor, q.actorEye);
-    float aim[3] = { eye[0], eye[1], eye[2] - kAimBelowEye };
+    float aim[3], head[3], feet[3], halfWidth = kTargetHalfWidth;
+    if (panel) {
+      for (int k = 0; k < 3; k++) aim[k] = head[k] = feet[k] = (box[k] + box[k + 3]) * 0.5f;
+      head[2] = box[5]; feet[2] = box[2];
+      halfWidth = std::max(box[3] - box[0], box[4] - box[1]) * 0.5f;
+    } else {
+      float* eye = vec(actor, q.actorEye);
+      memcpy(aim, eye, 12); memcpy(head, eye, 12); memcpy(feet, pos, 12);
+      aim[2] -= kAimBelowEye; head[2] += kHeadAboveEye;
+    }
     float d[3] = { aim[0] - org[0], aim[1] - org[1], aim[2] - org[2] };
     float fwd = d[0] * axis[0][0] + d[1] * axis[0][1] + d[2] * axis[0][2];
     if (fwd < 1) continue;  // behind the view
@@ -1906,13 +1941,16 @@ Aim q3_aim(float dt) {
       sx = -(v[0] * axis[1][0] + v[1] * axis[1][1]) / f * scale;  // right is +x
       sy = -(v[0] * axis[2][0] + v[1] * axis[2][1] + v[2] * axis[2][2]) / f * scale;  // down is +y
     };
-    float head[3] = { eye[0], eye[1], eye[2] + kHeadAboveEye }, cx, top, x2, bottom;
+    float cx, top, x2, bottom;
     project(head, cx, top);
-    project(pos, x2, bottom);
-    float hw = kTargetHalfWidth / fwd * scale;
+    project(feet, x2, bottom);
+    float hw = halfWidth / fwd * scale;
 
     int hit = 0;
-    (q.sightUo ? call_sight_trace_uo : call_sight_trace_q3)(q.sightTrace + slide, &hit, org, aim, zero, zero, 0, i, q.sightMask);
+    float end[3] = { aim[0], aim[1], aim[2] };
+    if (panel)  // stop before the target's board, which would block the trace
+      for (int k = 0; k < 3; k++) end[k] -= d[k] * std::min(1.0f, 32 / fwd);
+    (q.sightUo ? call_sight_trace_uo : call_sight_trace_q3)(q.sightTrace + slide, &hit, org, end, zero, zero, 0, i, q.sightMask);
     if (hit) continue;
 
     AimScreenTarget t{};
@@ -1976,8 +2014,11 @@ void q3_hint_keys() {
     auto k = reinterpret_cast<int*>(e + 0x10);
     if (k[0] != wrote[i][0] || k[1] != wrote[i][1]) orig[i][0] = k[0], orig[i][1] = k[1];  // (re)filled by the game
     int want[2] = { orig[i][0], orig[i][1] }, pk[2] = { -1, -1 };
-    if (auto cmd = field<const char*>(e, 0); cmd && pad_in_use)
+    if (auto cmd = field<const char*>(e, 0); cmd && pad_in_use) {
       if (int n = pad_keys_equiv(cmd, pk)) want[0] = pk[0], want[1] = n > 1 ? pk[1] : -1;
+      // The pad has no ADS toggle. Scripts look for one first and only show the hold key (+speed, LT) if it's unbound
+      else if (!_stricmp(cmd, "toggle cl_run") && pad_keys_for("+speed", pk)) want[0] = want[1] = -1;
+    }
     k[0] = wrote[i][0] = want[0];
     k[1] = wrote[i][1] = want[1];
   }
@@ -2511,6 +2552,7 @@ constexpr MenuRow kControllerRows[] = {
   // percent of console aim assist (100% = console) and of stick travel (console: 20%)
   {"Aim Assist Strength", nullptr, "gpad_aim_strength", 0.0f, 1.0f, 0.75f, 0.05f, &gpad_aim_strength, 100, "%"},
   {"Stick Deadzone", nullptr, "gpad_deadzone", 0.0f, 0.9f, 0.2f, 0.05f, &gpad_deadzone, 100, "%"},
+  {"Controller Vibration", "@MENU_CONTROLLER_VIBRATION", "gpad_rumble"},
   {"PlayStation Icons", nullptr, "gpad_ps_glyphs"},
   {"Console Style HUD", nullptr, "gpad_console_hud"},
   {"Enable Controller", nullptr, "gpad_enabled"},
@@ -2546,7 +2588,7 @@ struct LookPatch {
   alignas(8) uint8_t copies[64][MAX_ITEM_SIZE];
   float sliders[4][8];
   uint8_t *bars[5], *barSliders[5]; int nBars;  // MW3 slider highlight bars and their sliders
-  uint8_t *values[4], *valueSliders[4]; const MenuRow* valueRows[4]; char valueText[4][32]; float last[4]; int nValues;  // slider values
+  uint8_t *values[4], *valueSliders[4]; const MenuRow* valueRows[4]; char valueText[4][32]; float last[4]; DWORD setTick[4]; int nValues;  // slider values
 };
 LookPatch lookPatches[4];  // frontend and in-game Look (MW3: pc_options_look_ingame), plus reloads
 
@@ -2572,12 +2614,25 @@ int nearest_step(const MenuRow& r, float v) {
   return n;
 }
 
+// Sets the dvar through the console. The game doesn't save a value written straight to memory
+float set_slider(LookPatch& p, int k, float v) {
+  char num[32], cmd[96];
+  snprintf(num, sizeof num, "%g", v);
+  snprintf(cmd, sizeof cmd, "set %s %s\n", p.valueRows[k]->dvar, num);
+  cbuf(cmd);
+  p.setTick[k] = GetTickCount() | 1;
+  return p.last[k] = strtof(num, nullptr);  // the same rounding the dvar gets
+}
+
 void show_slider_values(LookPatch& p) {
   auto& L = *g->menus;
   for (int k = 0; k < p.nValues; k++) {
     auto& r = *p.valueRows[k];
     float v = ownf(*r.var, r.def);
-    if (r.steps && *r.var && v != p.last[k]) {
+    if (v == p.last[k]) p.setTick[k] = 0;
+    if (p.setTick[k] && GetTickCount() - p.setTick[k] < 200) {
+      v = p.last[k];  // our set hasn't run yet
+    } else if (r.steps && *r.var && v != p.last[k]) {
       // a press (MW2: range / 40, MW3: r.step) is less than the closest steps' gap: the next step that way. A bigger
       // jump (mouse drag) goes to the nearest step
       int n = nearest_step(r, v);
@@ -2586,8 +2641,7 @@ void show_slider_values(LookPatch& p) {
         else for (n = 0; n < r.nSteps - 1 && r.steps[n + 1] < last - 0.001f; n++) {}       // last step below
       }
       v = r.steps[n];
-      *reinterpret_cast<float*>(*r.var + g->dvarValue) = v;
-      p.last[k] = v;
+      v = set_slider(p, k, v);
     } else if (!L.editStep && *r.var && v != p.last[k]) {
       // MW2 (Item_HandleKey slider case) moves a slider by (max - min) / ui_sliderSteps per press, default 40, and
       // has no step field (IW5 has, so MW3 already steps by r.step). That's a fraction of r.step, so a press moves
@@ -2595,8 +2649,7 @@ void show_slider_values(LookPatch& p) {
       float d = v - p.last[k];
       v = std::fabs(d) < r.step ? p.last[k] + (d > 0 ? r.step : -r.step) : std::round(v / r.step) * r.step;
       v = std::fmin(std::fmax(v, r.min), r.max);
-      *reinterpret_cast<float*>(*r.var + g->dvarValue) = v;
-      p.last[k] = v;
+      v = set_slider(p, k, v);
     }
     if (r.steps) snprintf(p.valueText[k], sizeof p.valueText[k], "%d", nearest_step(r, v) + 1);  // a value set in
     else snprintf(p.valueText[k], sizeof p.valueText[k], "%g%s", std::round(v * r.shown * 10) / 10, r.unit);  // between: nearest
@@ -2669,7 +2722,7 @@ void patch_look(uint8_t* look) {
   // the rows go right after Look's last row in the item list, which is also the d-pad order
   int at = 0;
   for (int j = 0; j < count; j++) if (std::fabs(field<float>(src[j], L.rectY) - lastRow) < 5) at = j + 1;
-  uint8_t *added[40], *beforeSlider[1];
+  uint8_t *added[64], *beforeSlider[1];
   int c = 0, nAdded = 0, nBefore = 0, s = 0;
   p->nBars = p->nValues = 0;
   auto copy = [&](uint8_t* from, float dy) {  // copy of from, moved down by dy
@@ -2697,7 +2750,7 @@ void patch_look(uint8_t* look) {
     p->bars[p->nBars] = highlight(beforeSlider, nBefore, field<const char*>(slider, L.dvar), field<float>(sliderLabel, L.rectY));
     p->barSliders[p->nBars++] = slider;
   }
-  float y = lastRow + 40;  // the gap Look leaves before its own divider
+  float y = lastRow + 22;  // room for the divider. Look's own gap (40) pushes the last row onto the footer hint
   added[nAdded++] = copy(divider, y - field<float>(yesNoLabel, L.rectY));
   for (auto& r : kControllerRows) {
     bool isSlider = r.max > 0;
@@ -2967,7 +3020,6 @@ void patch_menus() {
 // stock text for keyboard/mouse. Looked up every frame because the entries are reloaded with their zones (a reloaded
 // entry holds the stock text again). Names missing from a game are skipped.
 // The pad text is the button's key name (buttonText: an icon from the current set, or the coloured name).
-#ifdef _WIN64
 // --- rumble. Scripts call these from the server thread, so they only queue. The main thread loads the files, mixes
 // and drives the motors (update_rumble).
 #include "rumble.inc"
@@ -3004,6 +3056,7 @@ template <RumbleEvent::Kind kind> void scr_rumble_position() {
 }
 void scr_stop_all_rumbles() { queue_rumble({RumbleEvent::STOP_ALL, {}, 0, {}}); }
 
+#ifdef _WIN64
 // a rumble the player feels, from the game's own code
 void player_rumble(const char* name, float scale = 1) {
   if (!name || !*name || strlen(name) >= sizeof RumbleEvent::name) return;
@@ -3066,6 +3119,7 @@ void hk_shield_shake(int client, float scale, int msec, const float* source, flo
   at<void (*)(int, float, int, const float*, float)>(g->rumble->shake)(client, scale, msec, source, radius);
   player_rumble("riotshield_impact");
 }
+#endif
 
 bool read_raw_file(const char* path, char* buf, int size) {
   constexpr int ASSET_TYPE_RAWFILE = 0x24;
@@ -3089,7 +3143,9 @@ const RumbleDef* find_rumble(const char* name) {
     return &rumbleDefs[rumbleDefCount++];
   }
   logmsg("rumble %s not found", name);
-  if (rumbleDefsMissing < int(std::size(missing))) snprintf(missing[rumbleDefsMissing++], sizeof missing[0], "%s", name);
+  // When the list is full, start over. Otherwise a missing rumble is looked up and logged on every call
+  if (rumbleDefsMissing == int(std::size(missing))) rumbleDefsMissing = 0;
+  snprintf(missing[rumbleDefsMissing++], sizeof missing[0], "%s", name);
   return nullptr;
 }
 
@@ -3104,8 +3160,7 @@ void set_motors(float low, float high) {
   if (xinput_set_state(xinput_slot, &v) == ERROR_SUCCESS) { sent[0] = want[0]; sent[1] = want[1]; }
 }
 
-void update_rumble() {
-  if (!g->rumble) return;
+void script_rumble(float& low, float& high, bool& paused) {
   auto& r = *g->rumble;
   static RumbleMixer mixer;
   static int lastTime;
@@ -3131,15 +3186,57 @@ void update_rumble() {
     else if (auto def = find_rumble(e.name)) mixer.play(def, e.kind == RumbleEvent::LOOP, e.ent, e.pos, now, e.scale);
   }
 
-  float low, high;
   mixer.mix(now, [&](int ent) -> const float* {
     if (ent < 0 || ent >= 2048 || !at<uint8_t*>(r.entityInUse)[ent]) return nullptr;
     return reinterpret_cast<float*>(at<uint8_t*>(r.entities) + ent * r.entitySize + r.entityOrigin);
   }, low, high);
-  bool paused = since > 1000 || (*at<int*>(g->keyCatchers) & (g->keyCatchUi | KEYCATCH_CONSOLE));
+  paused = since > 1000;
+}
+
+// Simple rumble for games without rumble data (MW3, CoD1, UO, CoD2): a buzz while the player's weapon fires and a thump
+// when they lose health. 32-bit MW2 uses only the weapon part. We picked the strengths, they aren't the console's.
+void basic_rumble(float& low, float& high) {
+  static int lastHealth;
+  static DWORD hitTick;
+  static float hit;
+  uint8_t* ent = nullptr;  // the player is entity 0
+  if (g->q3) {
+#ifndef _WIN64
+    auto& q = *g->q3;
+    ent = q.gameDll ? dll_at(q.gameDll, q.gameBase, q.gentities) : at<uint8_t*>(q.gentities);
+#endif
+  }
+  auto ps = at<uint8_t*>(g->q3 ? g->q3->ps : g->snapFlags - 0xc);
+  int health = g->q3 ? (ent ? field<int>(ent, g->q3->entHealth) : 0) : field<int>(ps, g->psHealth);
+  bool firing = g->q3 ? field<int>(ps, g->q3->psWeaponState) == 3 : Aim{at<uint8_t*>(g->aaGlob)}.weaponState() == 6;
+  if (health <= 0) { lastHealth = 0; hit = 0; return; }  // dead, or no level running
+  if (firing) {
+    static bool logged;
+    if (!logged) logged = true, logmsg("rumble: weapon firing");
+    low = std::fmax(low, 0.35f); high = std::fmax(high, 0.5f);
+  }
+  DWORD now = GetTickCount();
+  if (!g->rumble && health < lastHealth) {  // MW2's scripts play their own damage rumble
+    hit = std::fmin(1.0f, 0.4f + float(lastHealth - health) / 50.0f);
+    hitTick = now;
+  }
+  if (!lastHealth) logmsg("rumble: player health %d", health);  // once per life. A strange number means the offset is wrong
+  lastHealth = health;
+  constexpr float kHitMs = 300;
+  if (float left = 1 - float(now - hitTick) / kHitMs; hit > 0 && left > 0) {
+    low = std::fmax(low, hit * left);
+    high = std::fmax(high, hit * left * 0.6f);
+  }
+}
+
+void update_rumble() {
+  float low = 0, high = 0;
+  bool paused = false;
+  if (g->rumble) script_rumble(low, high, paused);
+  if (!g->rumble || !g->rumble->fireWeapon) basic_rumble(low, high);
+  paused |= (*at<int*>(g->keyCatchers) & (g->keyCatchUi | KEYCATCH_CONSOLE)) != 0;
   bool on = !paused && pad_in_use && ownb(gpad_enabled, true) && ownb(gpad_rumble, true);
-  float k = on ? ownf(gpad_rumble_strength, 1.0f) : 0.0f;
-  set_motors(low * k, high * k);
+  set_motors(on ? std::fmin(low, 1.0f) : 0.0f, on ? std::fmin(high, 1.0f) : 0.0f);
 }
 
 bool patch_call(uintptr_t site, uintptr_t expected, void* hook);
@@ -3163,14 +3260,15 @@ void hook_rumble() {
     *p = f.fn;
     VirtualProtect(p, sizeof *p, old, &old);
   }
+#ifdef _WIN64
   for (auto site : r.fireCalls) ok &= patch_call(site, r.fireWeapon, reinterpret_cast<void*>(hk_CG_FireWeapon));
   for (auto site : r.shieldShakes) ok &= patch_call(site, r.shake, reinterpret_cast<void*>(hk_shield_shake));
   ok &= patch_call(r.noteCompare, r.stricmp, reinterpret_cast<void*>(stub_note));
   ok &= patch_call(r.meleeEvent, r.tempEntity, reinterpret_cast<void*>(stub_melee));
   ok &= patch_call(r.spinSoundCall, r.spinSound, reinterpret_cast<void*>(hk_spin_sound));
+#endif
   logmsg(ok ? "rumble hooked" : "some rumble hooks failed");
 }
-#endif
 
 struct PadString { const char* name; const char* key; int button; const char* stock; char text[96]; };
 PadString padStrings[] = {
@@ -3220,9 +3318,8 @@ void hk_Com_EventLoop() {
       logmsg("g_useholdtime %d", want);
     }
   update_buttons();
-#ifdef _WIN64
   update_rumble();
-#else
+#ifndef _WIN64
   if (g->q3) q3_hide_cursor(), q3_hint_keys();
   if (g->q3 && g->q3->videoFillJle) q3_video_fill();
 #endif
@@ -3232,7 +3329,7 @@ void hk_Com_EventLoop() {
     set_bool(gpad_reset, false);
     cbuf("set gpad_enabled 1; set gpad_invert 0; set gpad_aim_assist 1; "
         "set gpad_aim_strength 0.75; set gpad_sensitivity 1; set gpad_deadzone 0.2; set gpad_ps_glyphs 0; set gpad_console_hud 1\n");
-    if (g->rumble) cbuf("set gpad_rumble 1; set gpad_rumble_strength 1\n");
+    cbuf("set gpad_rumble 1\n");
     logmsg("controller settings reset");
   }
   patch_menus();
@@ -3357,9 +3454,7 @@ DWORD WINAPI init(void*) {
   ok &= patch_call(g->callRemoteMove, g->remoteMove, remote);
   for (auto site : g->callEventLoop) ok &= patch_call(site, g->eventLoop, reinterpret_cast<void*>(hk_Com_EventLoop));
   for (auto site : g->hintCalls) ok &= patch_call(site, g->hintFunc, hint);
-#ifdef _WIN64
   hook_rumble();
-#endif
   patch_key_names();
   logmsg(ok ? "hooks installed" : "some hooks failed");
   return 0;

@@ -736,6 +736,46 @@ menuDef
 		mouseEnter { play "mouse_over"; }
 		action { play "mouse_click"; }
 	}
+	itemDef
+	{
+		name iwpad_label
+		group grpControls
+		type ITEM_TYPE_BUTTON
+		text "Controller Vibration"
+		rect		0 225 1 13
+		textalignx	OPTIONS_ITEM_ALIGN_X
+		origin OPTIONS_ITEM_ORIGIN
+		textstyle	OPTIONS_ITEM_TEXT_STYLE
+		textalign	OPTIONS_ITEM_ALIGN
+		textaligny	OPTIONS_ITEM_ALIGN_Y
+		textscale	OPTIONS_CONTROL_TXTSCALE
+		style		WINDOW_STYLE_FILLED
+		backcolor	OPTIONS_CONTROL_BACKCOLOR
+		forecolor	OPTIONS_CONTROL_FORECOLOR
+		visible		1
+		decoration
+	}
+	itemDef
+	{
+		name iwpad
+		group grpControls
+		type ITEM_TYPE_YESNO
+		text " "
+		dvar "gpad_rumble"
+		rect		0 225 OPTIONS_BIND_SIZE
+		textalignx	OPTIONS_BIND_ALIGN_X
+		origin OPTIONS_ITEM_ORIGIN
+		textstyle	OPTIONS_ITEM_TEXT_STYLE
+		textalign	OPTIONS_ITEM_ALIGN
+		textaligny	OPTIONS_ITEM_ALIGN_Y
+		textscale	OPTIONS_CONTROL_TXTSCALE
+		style		WINDOW_STYLE_FILLED
+		backcolor	OPTIONS_CONTROL_BACKCOLOR
+		forecolor	OPTIONS_CONTROL_FORECOLOR
+		visible		1
+		mouseEnter { play "mouse_over"; }
+		action { play "mouse_click"; }
+	}
 /////////////////
 	itemDef {
 		name keyBindStatus

@@ -38,7 +38,9 @@ IW-Pad works only with these versions.
    | Call of Duty 1: United Offensive | `zz_iwpad.pk3` | `uo/` |
    | Call of Duty 2 | `zz_iwpad.iwd` | `main/` |
 
-4. On Windows, start `iw-pad.exe`. On Linux, set the Steam launch option:
+4. On Windows, start `iw-pad.exe` instead of the game. The controller does nothing if you start the game directly.
+   To use Play in Steam, set the launch option to `"C:\path\to\the\game\iw-pad.exe" %command%`.
+   On Linux, set the Steam launch option:
 
    | Game | Launch option |
    |---|---|
@@ -53,6 +55,7 @@ IW-Pad works only with these versions.
 Steam and Deluxe Edition keep Call of Duty 1 and Call of Duty 1: United Offensive in one game folder. Copy the files there once.
 The Call of Duty 1 launch option sets `IWPAD_EXE=CoDSP.exe` so the launcher starts Call of Duty 1 even when United Offensive is in the same folder. Without it, the launcher picks United Offensive unless Steam runs the game as Call of Duty 1.
 For Deluxe Edition, add `CoDSP.exe` and `CoDUOSP.exe` to Steam as non-Steam games and set the launch options above on those shortcuts.
+On Windows, you can also make a shortcut to `iw-pad.exe` for each game and add `CoDSP.exe` or `CoDUOSP.exe` after the path. You do not need to uninstall United Offensive.
 
 For 32-bit MW2 and MW3, put AlterWare `iw4x-sp.exe` or `iw5-mod.exe` in the game folder too. The launcher starts it.
 
@@ -105,7 +108,7 @@ Controller settings are in **Options > Controls > Look**.
 | LT | Aim down sights |
 | RT | Fire |
 | L3 | Sprint, hold breath |
-| R3 | Melee |
+| R3 | Melee, sniper zoom (MW3) |
 | D-pad | Action slots 1 to 4 |
 | Back | Objectives |
 | Start | Pause menu |
@@ -123,7 +126,7 @@ Settings, build steps and technical details are in [DETAILS.md](DETAILS.md).
 
 Special thanks to [JoJo2498](https://github.com/JoJo2498) for making the button prompts.
 
-- [IW4x](https://github.com/iw4x/iw4x-client): aim assist logic ported from `Controller/Engine/View.cpp`.
+- [IW4x](https://github.com/iw4x/iw4x-client): aim assist logic ported from `Controller/Engine/View.cpp`, rumble based on `Rumble.cpp`.
 - [iw3sp_mod](https://gitea.com/JerryALT/iw3sp_mod): controller and aim assist logic ported from `Gamepad.cpp`.
 - [AlterWare](https://alterware.dev): iw4x-sp (MW2) and iw5-mod (MW3). The iw4x-sp symbols helped find the game addresses.
 - [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), [Ghidra](https://ghidra-sre.org) and [Capstone](https://www.capstone-engine.org): build and analysis tools.

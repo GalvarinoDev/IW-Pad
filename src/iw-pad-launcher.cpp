@@ -7,6 +7,8 @@
 //   CoD2: bash -c 'exec "${@/CoD2SP_s.exe/iw-pad.exe}"' -- %command%
 //   CoD UO: MESA_EXTENSION_MAX_YEAR=2003 bash -c 'exec "${@/CoDUOSP.exe/iw-pad.exe}"' -- %command%
 //   CoD: MESA_EXTENSION_MAX_YEAR=2003 IWPAD_EXE=CoDSP.exe bash -c 'exec "${@/CoDSP.exe/iw-pad.exe}"' -- %command%
+// Windows: iw-pad.exe CoDSP.exe (in a shortcut), or "C:\path\to\iw-pad.exe" %command% as the Steam launch option.
+// A game exe as the first argument picks that game. Only iw4x-sp.exe and iw5-mod.exe come before it.
 // IWPAD_EXE is optional and names the game exe to start from this folder, e.g. CoDSP.exe when CoDUOSP.exe is there too.
 #include <windows.h>
 #include <psapi.h>
@@ -60,6 +62,26 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   std::wstring dir(self);
   dir.resize(dir.find_last_of(L"\\/") + 1);
   auto exists = [&](const wchar_t* name) { return GetFileAttributesW((dir + name).c_str()) != INVALID_FILE_ATTRIBUTES; };
+
+  // Our command line without argv[0]. If it starts with the name or path of a supported game's exe, start that game
+  // and drop the argument. The rest goes to the game.
+  const wchar_t* args = GetCommandLineW();
+  auto skip_arg = [](const wchar_t* p) {
+    bool quoted = *p == L'"';
+    for (p += quoted; *p && (quoted ? *p != L'"' : *p != L' '); p++) {}
+    return *p == L'"' ? p + 1 : p;
+  };
+  args = skip_arg(args);
+  const wchar_t* first = args;
+  while (*first == L' ') first++;
+  const wchar_t* firstEnd = skip_arg(first);
+  std::wstring named(first, firstEnd);
+  std::erase(named, L'"');
+  if (auto cut = named.find_last_of(L"\\/"); cut != named.npos) named.erase(0, cut + 1);
+  const wchar_t* picked = nullptr;
+  for (auto game : {L"CoDSP.exe", L"CoDUOSP.exe", L"CoD2SP_s.exe", L"iw4sp.exe", L"iw5sp.exe"})
+    if (!lstrcmpiW(named.c_str(), game) && exists(game)) picked = game, args = firstEnd;
+
   std::wstring exe = dir + L"iw4sp.exe", dll = dir + L"iw-pad.dll", mode;
   // 32-bit installs: prefer AlterWare's client (iw4x-sp / iw5-mod), which hosts the game exe in its own process.
   // They pick the game mode from the command line (iw5-mod otherwise shows its launcher or starts MP).
@@ -70,6 +92,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   } else if (exists(L"iw5-mod.exe")) {
     exe = dir + L"iw5-mod.exe";
     mode = L" -singleplayer";
+  } else if (picked && wcsncmp(picked, L"iw", 2)) {
+    exe = dir + picked;
   } else if (wchar_t pick[64] = {}; GetEnvironmentVariableW(L"IWPAD_EXE", pick, 64) - 1u < 63u && !wcspbrk(pick, L"\\/:") &&
              !wcsstr(pick, L"..") && exists(pick)) {
     exe = dir + pick;  // a plain file name in this folder; anything else falls through to the checks below
@@ -83,7 +107,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   } else if (exists(L"CoD2SP_s.exe")) {
     exe = dir + L"CoD2SP_s.exe";  // singleplayer only: never CoD2MP_s.exe (CoD2x / PunkBuster live there)
   } else {
-    if (!exists(L"iw4sp.exe")) exe = dir + L"iw5sp.exe";
+    if (picked) exe = dir + picked;
+    else if (!exists(L"iw4sp.exe")) exe = dir + L"iw5sp.exe";
     // iw4sp.exe and iw5sp.exe delete steam_appid.txt at startup and only rewrite it (10180 / 42680) when this file
     // exists. Without steam_appid.txt, a game started outside Steam (Windows: iw-pad.exe run directly) is restarted
     // through Steam: the process we loaded iw-pad.dll into exits and the restarted game runs without it.
@@ -91,11 +116,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     CloseHandle(CreateFileW(flag.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr));
   }
 
-  // keep everything after our own argv[0]
-  const wchar_t* args = GetCommandLineW();
-  bool quoted = *args == L'"';
-  for (args += quoted; *args && (quoted ? *args != L'"' : *args != L' '); args++) {}
-  if (*args == L'"') args++;
   std::wstring cmd = L"\"" + exe + L"\"" + args + mode;
 
   DWORD type = SCS_64BIT_BINARY;

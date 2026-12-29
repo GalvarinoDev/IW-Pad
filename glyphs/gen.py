@@ -18,7 +18,7 @@ SETS = [
                  "L2_Button", "R2_Button", "L3_ButtonFrame1", "R3_ButtonFrame1", "DpadUp", "DpadDown", "DpadLeft",
                  "DpadRight", "Select_Button", "Start_Button", "Dpad"]),
 ]
-LINES = 1.1  # a face button is this many text lines tall; the rest keep their size relative to it
+LINES = 0.95  # a face button is this many text lines tall; the rest keep their size relative to it
 # percent: the whole d-pad behind the HUD's action slots, dark grey like the console. The Xbox 360 art is itself ~53%
 # opaque (alpha 136), the PS3 art solid; alpha is scaled and capped at 255, so the Xbox d-pad ends up ~75% opaque.
 DPAD_ALPHA, DPAD_BRIGHT = 140, 45

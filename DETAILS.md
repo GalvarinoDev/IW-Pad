@@ -15,6 +15,7 @@ It checks the game build first. If it does not know the build, it does nothing.
 The launcher looks for the game exe in this order: `iw4x-sp.exe`, `iw5-mod.exe`, `CoDUOSP.exe`, `CoDSP.exe`,
 `CoD2SP_s.exe`, `iw4sp.exe`, `iw5sp.exe`. It never starts a multiplayer exe.
 It adds `-singleplayer` for iw4x-sp and iw5-mod.
+To pick the game yourself, put its exe first on the command line: `iw-pad.exe CoDSP.exe`. iw4x-sp and iw5-mod still come before it.
 Steam installs Call of Duty 1 and Call of Duty 1: United Offensive in one folder. There, Steam's app id picks the game.
 
 `MESA_EXTENSION_MAX_YEAR=2003` stops Call of Duty 1 and Call of Duty 1: United Offensive from crashing at startup on Linux.
@@ -34,8 +35,7 @@ Set these in **Options > Controls > Look**, in the game console (`~`) or in `con
 | `gpad_ps_glyphs` | `0` | `1` shows PlayStation 3 icons. `0` shows Xbox 360 icons. |
 | `gpad_console_hud` | `1` | Console style HUD. MW2 and MW3 only. |
 | `gpad_hud_safe_area` | `0.9` | Part of the screen the console style HUD uses. `1` is the screen edges. |
-| `gpad_rumble` | `1` | Controller rumble on or off. 64-bit MW2 only. |
-| `gpad_rumble_strength` | `1` | Rumble strength, `0` to `1`. `1` is the console strength. 64-bit MW2 only. |
+| `gpad_rumble` | `1` | Controller rumble on or off (**Controller Vibration** in the menu). |
 | `gpad_aim_range` | `3200` | Aim assist range. MW3 and the classic games only. |
 | `gpad_autoaim_range` | `1200` | Auto aim range. MW3 and the classic games only. |
 | `gpad_quick_grenade` | `1` | One press grenade throw. Call of Duty 1 and Call of Duty 1: United Offensive only. |
@@ -52,23 +52,31 @@ Pad buttons use the console names, for example `bind BUTTON_A "+gostand"` or `bi
 
 ## Rumble
 
-64-bit MW2 only. The PC game still calls the console's rumble functions from its scripts and still has the rumble files,
-but the functions are empty. IW-Pad fills them in. The rumble files come from the game.
+All games rumble when you fire and when you take damage. Only MW2 has the console's own rumble effects.
 
-- Scripts: damage, explosions, vehicles and set pieces.
-- Weapons: firing, reloads and other weapon animations, melee hits and turret barrel spin. Each weapon names its own rumbles.
-- Riot shield: bullets, missiles and explosions that hit it.
+| Game | Rumble |
+|---|---|
+| MW2, 64-bit | Console rumble for damage, explosions, vehicles, set pieces, weapons (firing, reloads, melee hits, turret barrel spin) and hits on the riot shield. |
+| MW2, 32-bit (iw4x-sp) | Console rumble for damage, explosions, vehicles and set pieces. Simple rumble when you fire. |
+| MW3, Call of Duty 1, United Offensive, Call of Duty 2 | Simple rumble when you fire or lose health. |
+
+The PC version of MW2 still calls the console's rumble functions from its scripts and still has the rumble files, but
+the functions are empty. IW-Pad fills them in.
 
 Controllers that are read as a plain joystick (PlayStation controllers without Steam Input) don't rumble.
 
 ## Log
 
 A correct start writes these lines to `iw-pad.log`: `game: <name>`, `hooks installed`, `dvars registered`.
-With rumble there is also `rumble hooked`, and `rumble <name> loaded` the first time each one plays.
+MW2 also writes `rumble hooked`, and `rumble <name> loaded` the first time each one plays.
 
 If the log stops at `hooks installed` and the controller does nothing, Steam restarted the game without IW-Pad.
 The launcher prevents this with an empty `noship_create_steam_appid.txt` next to the game exe.
 If the folder is read-only, create that file yourself.
+
+## Test
+
+`test/rumble_test.cpp` checks the rumble file parser and mixer without a game. The first line has the command.
 
 ## Build
 
